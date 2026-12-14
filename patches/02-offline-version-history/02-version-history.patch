@@ -8,108 +8,15 @@
    Loader2,
    MoreHorizontal,
    Pencil,
-@@ -816,6 +817,9 @@
-   roleKey,
-   auto,
-   onVoiceError,
-+  altsOpen,
-+  onAlts,
-+  onRestore,
- }) {
-   /*
-    * 角色那侧先把没人接手的自造标记收掉（见 `offlinehtml.js:dropStray`）——
-@@ -837,6 +841,9 @@
+@@ -837,6 +838,7 @@
     * 散文回到页面上走 React。不带 HTML 的走下面那条老路，一个字都没变。
     */
    const blocks = useMemo(() => (isHtml ? splitRich(text) : null), [isHtml, text]);
-+  // ㉑ 这条轮的历史版本（重 roll 旧稿挂在 user 轮、手改旧稿挂在被改的那条自己身上）
-+  const versions = turn.alts ?? [];
 +  const textStyle = boxStyle ? { color: boxStyle.color } : undefined;
  
    return (
      <div className={`flex items-start gap-3 ${mine ? "flex-row-reverse" : ""}`}>
-@@ -853,6 +860,21 @@
-           {turn.hidden && (
-             <span className="text-meta text-warn">已隐藏 · 不进下一轮的上下文</span>
-           )}
-+          {versions.length > 0 && (
-+            /* 边框按钮而不是裸文字：这一行平时全是灰字，得一眼能认出「这里能点」 */
-+            <button
-+              type="button"
-+              onClick={() => onAlts(altsOpen ? "" : turn.id)}
-+              className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-meta transition-colors duration-150 ${
-+                altsOpen
-+                  ? "border-ink-soft bg-paper text-ink"
-+                  : "border-line bg-sunken text-ink-soft hover:border-ink-soft hover:text-ink"
-+              }`}
-+            >
-+              <History size={12} />
-+              {altsOpen ? "收起历史" : `历史 ${versions.length}`}
-+            </button>
-+          )}
-         </div>
- 
-         {editing ? (
-@@ -948,6 +970,39 @@
-             )}
-           </div>
-         )}
-+
-+        {/* ㉑ 历史版本：重 roll / 手改的旧稿，可一键恢复（恢复会把当前稿再留底） */}
-+        {altsOpen && versions.length > 0 && (
-+          <div className="mt-1.5 grid grid-cols-1 gap-2 border border-dashed border-line bg-sunken px-3 py-2.5">
-+            <span className="text-meta text-ink-faint">
-+              这条的历史版本（旧的在前）· 点 ⟲ 恢复，现在的正文会先留底
-+            </span>
-+            {versions.map((v) => (
-+              <div key={v.id} className="grid grid-cols-[auto_1fr_auto] items-start gap-2">
-+                <span
-+                  className={`mt-0.5 shrink-0 text-meta ${
-+                    v.kind === "reroll" ? "text-good" : "text-ink-meta"
-+                  }`}
-+                >
-+                  {v.kind === "reroll" ? "重roll" : "手改"}
-+                </span>
-+                <p className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words border-l border-line pl-2 text-meta leading-relaxed text-ink-soft">
-+                  {v.ts && <span className="text-ink-faint">{fmtStamp(v.ts)}　</span>}
-+                  {v.content}
-+                </p>
-+                <button
-+                  type="button"
-+                  disabled={busy}
-+                  onClick={() => onRestore(turn.id, v.content)}
-+                  title="把这一版写回正文"
-+                  className="rounded-item p-1 text-ink-faint transition-colors duration-150 hover:bg-paper hover:text-ink"
-+                >
-+                  <RotateCcw size={13} />
-+                </button>
-+              </div>
-+            ))}
-+          </div>
-+        )}
-       </div>
- 
-       {/* 三个点。菜单开着谁由外面拿着 —— 两条同时展开会挡住彼此 */}
-@@ -969,6 +1024,18 @@
-                 mine ? "left-0" : "right-0"
-               }`}
-             >
-+              {versions.length > 0 && (
-+                <button
-+                  type="button"
-+                  onClick={() => {
-+                    onMenu("");
-+                    onAlts(altsOpen ? "" : turn.id);
-+                  }}
-+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-meta text-ink-soft transition-colors duration-150 hover:bg-sunken hover:text-ink"
-+                >
-+                  <History size={13} /> 历史版本 ({versions.length})
-+                </button>
-+              )}
-               <button
-                 type="button"
-                 onClick={() => onEdit(turn.id, turn.content ?? "")}
-@@ -1396,6 +1463,8 @@
+@@ -1396,6 +1398,8 @@
    const [input, setInput] = useState("");
    const [menuKey, setMenuKey] = useState("");
    const [editKey, setEditKey] = useState("");
@@ -118,7 +25,7 @@
    const [draft, setDraft] = useState("");
    // 编辑框里的内容再存一份在 ref 里：`commitEdit` 要读它，但不能因此把 `draft`
    // 写进依赖 —— 那样敲一个字就换一个新回调，下面每条 Bubble 的 memo 全废
-@@ -2023,6 +2092,24 @@
+@@ -2023,6 +2027,24 @@
    );
  
    /**
@@ -143,17 +50,7 @@
     * 结束线下。
     *
     * **后端是先按开关再出总结**（server/src/offline.js:endOffline），所以这条请求
-@@ -2341,6 +2428,9 @@
-                         onEdit={startEdit}
-                         onHide={toggleHide}
-                         onDrop={dropTurn}
-+                        altsOpen={altsKey === t.id}
-+                        onAlts={setAltsKey}
-+                        onRestore={restoreTurn}
-                         roleKey={itemId}
-                         auto={turnAuto && lastAssistant?.id === t.id}
-                         onVoiceError={voiceError}
-@@ -2367,9 +2457,58 @@
+@@ -2367,9 +2389,58 @@
                            {state.choices && (t.options ?? []).length > 0 && (
                              <ChoiceRow options={t.options} busy={busy} onSend={pickChoice} />
                            )}
